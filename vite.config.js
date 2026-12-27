@@ -1,7 +1,6 @@
 import path from 'node:path';
 import {defineConfig} from 'vite';
 import dts from 'unplugin-dts/vite';
-import {viteStaticCopy} from 'vite-plugin-static-copy';
 import pkg from './package.json' with {type: 'json'};
 
 const only = (name, plugin) => ({...plugin, applyToEnvironment: environment => environment.name === name});
@@ -19,6 +18,8 @@ export default defineConfig({
 	root: 'web',
 	// Extension pages and the hosted page must reference their assets relative to the HTML file
 	base: './',
+	// Static files of the demo extension, copied as-is by the `demo` environment only
+	publicDir: '../demo/public',
 	resolve: {
 		alias: [
 			// The demo imports the package by name, but `distribution/module` doesn't exist yet when it's built
@@ -28,20 +29,13 @@ export default defineConfig({
 	},
 	plugins: [
 		only('client', dts({include: ['../source'], exclude: ['../source/**/*.test.ts']})),
-		viteStaticCopy({
-			environment: 'demo',
-			targets: [{
-				src: ['../demo/manifest.json', '../demo/unrelated-popup.html'],
-				dest: '.',
-				rename: {stripBase: true},
-			}],
-		}),
 	],
 	build: {
 		modulePreload: false,
 		outDir: '../distribution/module',
 		emptyOutDir: true,
 		minify: false,
+		copyPublicDir: false,
 		lib: {
 			entry: '../source/index.ts',
 			formats: ['es'],
@@ -61,6 +55,7 @@ export default defineConfig({
 			consumer: 'client',
 			build: {
 				outDir: '../distribution/demo',
+				copyPublicDir: true,
 				sourcemap: 'inline',
 				rollupOptions: {
 					input: {
