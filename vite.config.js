@@ -27,7 +27,7 @@ export default defineConfig({
 		],
 	},
 	plugins: [
-		only('client', dts({include: ['../source']})),
+		only('client', dts({include: ['../source'], exclude: ['../source/**/*.test.ts']})),
 		viteStaticCopy({
 			environment: 'demo',
 			targets: [{
