@@ -1,7 +1,6 @@
 import path from 'node:path';
 import {defineConfig} from 'vite';
 import dts from 'unplugin-dts/vite';
-import {viteSingleFile} from 'vite-plugin-singlefile';
 import pkg from './package.json' with {type: 'json'};
 
 const only = (name, plugin) => ({...plugin, applyToEnvironment: environment => environment.name === name});
@@ -13,10 +12,12 @@ const only = (name, plugin) => ({...plugin, applyToEnvironment: environment => e
 export default defineConfig({
 	define: {
 		// The hosted page is the one published with this exact version of the package
-		'import.meta.env.WEB_URL': JSON.stringify(`https://unpkg.com/${pkg.name}@${pkg.version}/web/index.html`),
+		'import.meta.env.WEB_URL': JSON.stringify(`https://unpkg.com/${pkg.name}@${pkg.version}/distribution/web/index.html`),
 	},
 	// The HTML entries are emitted relative to the root, so use the `web` folder to avoid nesting
 	root: 'web',
+	// Extension pages and the hosted page must reference their assets relative to the HTML file
+	base: './',
 	// Static files of the demo extension, copied as-is by the `demo` environment only
 	publicDir: '../demo/public',
 	resolve: {
@@ -27,8 +28,7 @@ export default defineConfig({
 		],
 	},
 	plugins: [
-		only('web', viteSingleFile()),
-		only('client', dts({include: ['../source']})),
+		only('client', dts({include: ['../source'], exclude: ['../source/**/*.test.ts']})),
 	],
 	build: {
 		modulePreload: false,

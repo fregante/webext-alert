@@ -1,6 +1,6 @@
 {
 	"name": "webext-alert",
-	"version": "2.0.3",
+	"version": "2.0.4-0",
 	"description": "alert() for background pages/workers in Web Extensions",
 	"license": "MIT",
 	"repository": "fregante/webext-alert",
@@ -20,9 +20,10 @@
 	},
 	"scripts": {
 		"build": "vite build",
+		"test:build": "node --test test/*.test.js",
 		"watch": "vite build --watch",
 		"prepack": "npm run build",
-		"test": "xo && tsc && npm run test:unit",
+		"test": "xo && tsc && npm run test:unit && npm run build && npm run test:build",
 		"test:unit": "node --import ./test/register.js --test source/*.test.ts",
 		"watch:typescript": "tsc --watch"
 	},
@@ -55,7 +56,6 @@
 		"typescript": "^6.0.3",
 		"unplugin-dts": "^1.1.2",
 		"vite": "^8.3.5",
-		"vite-plugin-singlefile": "^2.3.4",
 		"webext-base-css": "^2.1.0",
 		"xo": "^5.0.1"
 	},
