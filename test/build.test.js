@@ -144,7 +144,7 @@ describe('JavaScript files', () => {
 	}
 
 	it('should point to the hosted page of this exact version', () => {
-		const url = `https://unpkg.com/${packageJson.name}@${packageJson.version}/web/index.html`;
+		const url = `https://unpkg.com/${packageJson.name}@${packageJson.version}/distribution/web/index.html`;
 		assert.ok(read('distribution/module/index.js').includes(`"${url}"`));
 	});
 });
