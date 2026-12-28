@@ -21,7 +21,8 @@ if (!textElement.textContent) {
 }
 
 // The data URL page only has the Ok button
-const okButton = document.querySelector('button[type="submit"]');
+// Bundlers minify the page and drop the redundant `type="submit"`, so don't select by it
+const okButton = document.querySelector('button:not([type="button"])');
 const cancel = document.querySelector('button[type="button"]');
 const input = document.querySelector('input');
 
