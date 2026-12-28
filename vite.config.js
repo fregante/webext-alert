@@ -1,4 +1,3 @@
-import path from 'node:path';
 import {defineConfig} from 'vite';
 import dts from 'unplugin-dts/vite';
 import pkg from './package.json' with {type: 'json'};
@@ -23,7 +22,6 @@ export default defineConfig({
 	resolve: {
 		alias: [
 			// The demo imports the package by name, but `distribution/module` doesn't exist yet when it's built
-			{find: /^webext-alert\/page\.html\?url$/v, replacement: path.resolve('web/index.html') + '?url'},
 			{find: /^webext-alert$/v, replacement: '../source/index.ts'},
 		],
 	},

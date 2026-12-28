@@ -20,6 +20,10 @@ const toPackedPath = (file, relativeUrl) => path.posix.join(path.posix.dirname(f
 const isRelative = specifier => specifier.startsWith('./') || specifier.startsWith('../');
 const dependencyNames = Object.keys(packageJson.dependencies);
 
+// Bundlers drop files from packages that are `sideEffects: false`, unless they're listed
+const hasSideEffects = file => packageJson.sideEffects !== false
+	&& (!Array.isArray(packageJson.sideEffects) || packageJson.sideEffects.some(pattern => path.posix.matchesGlob(file, pattern.replace(/^\.\//v, ''))));
+
 const htmlFiles = packed.filter(file => file.endsWith('.html'));
 const cssFiles = packed.filter(file => file.endsWith('.css'));
 const scripts = packed.filter(file => file.endsWith('.js'));
@@ -101,6 +105,13 @@ describe('HTML files', () => {
 		it(`${file} should not inline scripts`, () => {
 			// Extension pages can't run inline scripts
 			assert.deepEqual(inlineScripts, []);
+		});
+
+		it(`${file} should keep its scripts when bundlers tree-shake the package`, () => {
+			// The page only does work by running, so Parcel would bundle an empty script if the package were `sideEffects: false`
+			const scriptFiles = references.filter(url => url.endsWith('.js')).map(url => toPackedPath(file, url));
+			assert.ok(scriptFiles.length > 0);
+			assert.deepEqual(scriptFiles.filter(script => !hasSideEffects(script)), []);
 		});
 	}
 });

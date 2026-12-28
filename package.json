@@ -14,7 +14,9 @@
 		},
 		"./page.html": "./distribution/web/index.html"
 	},
-	"sideEffects": false,
+	"sideEffects": [
+		"./distribution/web/index.js"
+	],
 	"engines": {
 		"node": ">=24"
 	},

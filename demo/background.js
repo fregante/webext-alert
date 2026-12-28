@@ -5,11 +5,10 @@ import {
 	localWebExtAlertHtml,
 	showErrors,
 } from 'webext-alert';
-import localPage from 'webext-alert/page.html?url';
+// The demo build emits the page (`index.html`, `index.js` and `index.css`) next to this file
+localWebExtAlertHtml('index.html');
 
-localWebExtAlertHtml(localPage);
-
-console.log('Background script started with', localPage);
+console.log('Background script started');
 
 setTimeout(async () => {
 	await showErrors(async () => {

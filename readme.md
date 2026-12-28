@@ -138,15 +138,50 @@ chrome.tabs.onUpdated.addListener(showErrorsCallback(async (tabId, changeInfo, t
 
 `alert()` may display the message using a remote page hosted on [unpkg](https://unpkg.com/webext-alert/distribution/web/index.html). The source of this page can be found in the [`./web` folder](./web). The remote page can't communicate with your extension, so `confirm()` and `prompt()` **require** a local copy when the custom window is used (service workers, Firefox, Safari). For `alert()` it's optional, but it adds offline support.
 
-If you use an HTML-aware bundler, you can import the bundled page URL directly from the package:
+The page is made of 3 files (`index.html`, `index.js` and `index.css`) that must end up in the same folder of your extension. How to get them there depends on your bundler.
+
+**Parcel** bundles the whole page, so you can import its URL from the package:
 
 ```js
-import pageUrl from 'webext-alert/page.html?url'; // Vite
-import pageUrl from 'url:webext-alert/page.html'; // or Parcel
-
+import pageUrl from 'url:webext-alert/page.html';
 import {localWebExtAlertHtml} from 'webext-alert';
 
 localWebExtAlertHtml(pageUrl);
+```
+
+Parcel ignores the `exports` of packages unless you enable them in your `package.json`:
+
+```json
+{
+	"@parcel/resolver-default": {
+		"packageExports": true
+	}
+}
+```
+
+**Vite** only emits the `.html` file when you import it with `?url`, without its script and styles, so copy the folder instead, for example with [vite-plugin-static-copy](https://github.com/sapphi-red/vite-plugin-static-copy):
+
+```js
+// vite.config.js
+import {viteStaticCopy} from 'vite-plugin-static-copy';
+
+export default {
+	plugins: [
+		viteStaticCopy({
+			targets: [{
+				src: 'node_modules/webext-alert/distribution/web/*',
+				dest: 'webext-alert',
+				rename: {stripBase: true},
+			}],
+		}),
+	],
+};
+```
+
+```js
+import {localWebExtAlertHtml} from 'webext-alert';
+
+localWebExtAlertHtml('webext-alert/index.html');
 ```
 
 Otherwise, download [the same folder](https://unpkg.com/webext-alert/distribution/web) into your extension and pass the .html file path to `localWebExtAlertHtml`.
