@@ -1,6 +1,6 @@
 {
 	"name": "webext-alert",
-	"version": "3.0.0-0",
+	"version": "3.0.0-1",
 	"description": "alert() for background pages/workers in Web Extensions",
 	"license": "MIT",
 	"repository": "fregante/webext-alert",
