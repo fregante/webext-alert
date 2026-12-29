@@ -1,0 +1,10 @@
+{
+	"name": "webext-alert browser test",
+	"version": "1.0",
+	"manifest_version": 3,
+	"action": {},
+	"background": {
+		"service_worker": "background.js",
+		"type": "module"
+	}
+}
