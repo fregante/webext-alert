@@ -24,8 +24,17 @@ const publishedPage = path.join(repository, 'distribution/web');
 
 const variants = [
 	{name: 'published page', transform: html => html},
-	// Bundlers like Parcel minify the page, which removes the redundant `type="submit"`
-	{name: 'minified page', transform: html => html.replaceAll(' type="submit"', '')},
+	// Minifiers can remove quotes from attribute values, but input type="submit" must be preserved
+	{
+		name: 'minified page',
+		transform(html) {
+			if (!html.includes(' type="submit"')) {
+				throw new Error('Expected a quoted submit type to minify');
+			}
+
+			return html.replaceAll(' type="submit"', ' type=submit');
+		},
+	},
 ];
 
 // Bundle the test extension against the published module, then copy the published page next to it
@@ -146,22 +155,22 @@ for (const variant of variants) {
 
 		const getUi = page => page.evaluate(() => ({
 			stylesApplied: (document.styleSheets[0]?.cssRules.length ?? 0) > 0,
-			input: document.querySelector('input')?.hidden === false,
-			inputValue: document.querySelector('input')?.value,
+			input: document.querySelector('input:not([type="submit"])')?.hidden === false,
+			inputValue: document.querySelector('input:not([type="submit"])')?.value,
 			cancel: document.querySelector('button[type="button"]')?.hidden === false,
-			focused: document.activeElement.matches('button[type="button"]') ? 'cancel' : document.activeElement.tagName.toLowerCase(),
+			focused: document.activeElement.matches('input[type="submit"]') ? 'ok' : document.activeElement.tagName.toLowerCase(),
 		}));
 
 		it('alert() should show the message, focus Ok and close on Ok', async t => {
 			const {answer, problems, ui} = await usePopup({call: 'alert', args: ['Hello alert'], expectedMessage: 'Hello alert'}, async page => {
-				await page.waitForFunction(() => document.activeElement?.tagName === 'BUTTON');
+				await page.waitForFunction(() => document.activeElement?.matches('input[type="submit"]'));
 				const ui = await getUi(page);
-				await page.click('button:not([type="button"])');
+				await page.click('input[type="submit"]');
 				return ui;
 			});
 
 			t.assert.deepStrictEqual(ui, {
-				stylesApplied: true, input: false, inputValue: '', cancel: false, focused: 'button',
+				stylesApplied: true, input: false, inputValue: '', cancel: false, focused: 'ok',
 			});
 			t.assert.deepStrictEqual(answer, {value: null});
 			t.assert.deepStrictEqual(problems, []);
@@ -169,18 +178,30 @@ for (const variant of variants) {
 
 		it('confirm() should resolve to true on Ok', async t => {
 			const {answer, problems, ui} = await usePopup({call: 'confirm', args: ['Sure?'], expectedMessage: 'Sure?'}, async page => {
-				await page.waitForFunction(() => document.activeElement?.tagName === 'BUTTON');
+				await page.waitForFunction(() => document.activeElement?.matches('input[type="submit"]'));
 				const ui = await getUi(page);
-				await page.click('button:not([type="button"])');
+				await page.click('input[type="submit"]');
 				return ui;
 			});
 
 			t.assert.deepStrictEqual(ui, {
-				stylesApplied: true, input: false, inputValue: '', cancel: true, focused: 'button',
+				stylesApplied: true, input: false, inputValue: '', cancel: true, focused: 'ok',
 			});
 			t.assert.deepStrictEqual(answer, {value: true});
 			t.assert.deepStrictEqual(problems, []);
 		});
+
+		for (const [call, value] of [['alert', null], ['confirm', true]]) {
+			it(`${call}() should submit with Enter`, async t => {
+				const {answer, problems} = await usePopup({call, args: ['Enter to continue'], expectedMessage: 'Enter to continue'}, async page => {
+					await page.waitForFunction(() => document.activeElement?.matches('input[type="submit"]'));
+					await page.keyboard.down('Enter');
+				});
+
+				t.assert.deepStrictEqual(answer, {value});
+				t.assert.deepStrictEqual(problems, []);
+			});
+		}
 
 		it('confirm() should resolve to false on Cancel', async t => {
 			const {answer, problems} = await usePopup({call: 'confirm', args: ['Sure again?'], expectedMessage: 'Sure again?'}, async page => {
@@ -193,13 +214,13 @@ for (const variant of variants) {
 
 		it('prompt() should focus the input with the default value and resolve to the typed text on Ok', async t => {
 			const {answer, problems, ui} = await usePopup({call: 'prompt', args: ['Your name?', 'Ada'], expectedMessage: 'Your name?'}, async page => {
-				await page.waitForFunction(() => document.activeElement?.tagName === 'INPUT');
+				await page.waitForFunction(() => document.activeElement?.matches('input:not([type="submit"])'));
 				const ui = await getUi(page);
-				await page.$eval('input', input => {
+				await page.$eval('input:not([type="submit"])', input => {
 					input.select();
 				});
 				await page.keyboard.type('Grace');
-				await page.click('button:not([type="button"])');
+				await page.click('input[type="submit"]');
 				return ui;
 			});
 
@@ -212,8 +233,8 @@ for (const variant of variants) {
 
 		it('prompt() should submit with Enter', async t => {
 			const {answer, problems} = await usePopup({call: 'prompt', args: ['Name via Enter?', 'Lin'], expectedMessage: 'Name via Enter?'}, async page => {
-				await page.waitForFunction(() => document.activeElement?.tagName === 'INPUT');
-				await page.keyboard.press('Enter');
+				await page.waitForFunction(() => document.activeElement?.matches('input:not([type="submit"])'));
+				await page.keyboard.down('Enter');
 			});
 
 			t.assert.deepStrictEqual(answer, {value: 'Lin'});
