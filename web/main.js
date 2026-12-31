@@ -21,7 +21,7 @@ if (!textElement.textContent) {
 }
 
 // The data URL page only has the Ok button
-const okButton = document.querySelector('button[type="submit"]');
+const okButton = document.querySelector('input[type="submit"]');
 const cancel = document.querySelector('button[type="button"]');
 const input = document.querySelector('input');
 

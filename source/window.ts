@@ -27,7 +27,7 @@ function getPage(message = ''): string {
 		<body>
 			<form method="dialog">
 				<main>${message}</main>
-				<button type="submit">Ok</button>
+				<input type="submit" value="Ok">
 			</form>
 		</body>
 		<script>${js}</script>
