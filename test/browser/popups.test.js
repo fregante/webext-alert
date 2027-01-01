@@ -1,4 +1,5 @@
 // Real browser tests of the published module and page: run `npm run build` first
+import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,23 +23,31 @@ if (!fs.existsSync(publishedModule)) {
 const fixture = path.join(import.meta.dirname, 'extension');
 const publishedPage = path.join(repository, 'distribution/web');
 
-const variants = [
-	{name: 'published page', transform: html => html},
-	// Minifiers can remove quotes from attribute values, but input type="submit" must be preserved
-	{
-		name: 'minified page',
-		transform(html) {
-			if (!html.includes(' type="submit"')) {
-				throw new Error('Expected a quoted submit type to minify');
-			}
+// Bundlers like Parcel minify the page, e.g. by removing the quotes around `type="submit"`
+function minifyWithParcel() {
+	const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'webext-alert-parcel-'));
+	fs.cpSync(publishedPage, path.join(directory, 'page'), {recursive: true});
+	execFileSync(process.execPath, [
+		path.join(repository, 'node_modules/parcel/lib/bin.js'),
+		'build',
+		'page/index.html',
+		'--dist-dir',
+		'out',
+		'--no-cache',
+		'--no-source-maps',
+		'--public-url',
+		'./',
+	], {cwd: directory, stdio: 'pipe'});
+	return path.join(directory, 'out');
+}
 
-			return html.replaceAll(' type="submit"', ' type=submit');
-		},
-	},
+const variants = [
+	{name: 'published page', getPageDirectory: () => publishedPage},
+	{name: 'page minified by Parcel', getPageDirectory: minifyWithParcel},
 ];
 
-// Bundle the test extension against the published module, then copy the published page next to it
-async function buildExtension(transformPage) {
+// Bundle the test extension against the published module, then copy the page next to it
+async function buildExtension(pageDirectory) {
 	const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'webext-alert-'));
 
 	await build({
@@ -63,10 +72,7 @@ async function buildExtension(transformPage) {
 	}
 
 	fs.mkdirSync(path.join(directory, 'webext-alert'));
-	for (const file of fs.readdirSync(publishedPage)) {
-		const content = fs.readFileSync(path.join(publishedPage, file), 'utf8');
-		fs.writeFileSync(path.join(directory, 'webext-alert', file), file.endsWith('.html') ? transformPage(content) : content);
-	}
+	fs.cpSync(pageDirectory, path.join(directory, 'webext-alert'), {recursive: true});
 
 	return directory;
 }
@@ -79,7 +85,7 @@ for (const variant of variants) {
 		let popupUrl;
 
 		before(async () => {
-			directory = await buildExtension(variant.transform);
+			directory = await buildExtension(variant.getPageDirectory());
 			browser = await puppeteer.launch({
 				headless: true,
 				enableExtensions: [directory],
@@ -101,7 +107,7 @@ for (const variant of variants) {
 		});
 
 		// Calls the library from the service worker, then lets `interact` use the popup it opens
-		async function usePopup({call, args, expectedMessage}, interact) {
+		async function usePopup({call, args, expectedMessage, urlPrefix = popupUrl}, interact) {
 			const knownTargets = new Set(browser.targets());
 			const answer = runner.evaluate(
 				(testCall, testArguments) => chrome.runtime.sendMessage({testCall, args: testArguments}),
@@ -109,7 +115,7 @@ for (const variant of variants) {
 				args,
 			);
 			const target = await browser.waitForTarget(
-				target => !knownTargets.has(target) && target.type() === 'page' && target.url().startsWith(popupUrl),
+				target => !knownTargets.has(target) && target.type() === 'page' && target.url().startsWith(urlPrefix),
 				{timeout: 5000},
 			);
 			const closed = new Promise(resolve => {
@@ -247,6 +253,40 @@ for (const variant of variants) {
 			});
 
 			t.assert.deepStrictEqual(answer, {value: null});
+			t.assert.deepStrictEqual(problems, []);
+		});
+
+		// Forces the library to fall back to opening a window; it stays off, so these tests go last
+		const disableActionPopup = async () => runner.evaluate(() => chrome.runtime.sendMessage({testSetup: 'disableActionPopup'}));
+
+		it('alert() without the action popup should show the bundled page in a window, focus Ok and close on Ok', async t => {
+			await disableActionPopup();
+			const {problems, ui} = await usePopup({
+				call: 'alert',
+				args: ['Hello window'],
+				expectedMessage: 'Hello window',
+				urlPrefix: 'data:text/html',
+			}, async page => {
+				await page.waitForFunction(() => document.activeElement?.matches('input[type="submit"]'));
+				const ui = await getUi(page);
+				await page.click('input[type="submit"]');
+				return ui;
+			});
+
+			t.assert.deepStrictEqual(ui, {
+				stylesApplied: true, input: false, inputValue: '', cancel: false, focused: 'ok',
+			});
+			t.assert.deepStrictEqual(problems, []);
+		});
+
+		it('confirm() without the action popup should show the local page in a window and resolve to true on Ok', async t => {
+			await disableActionPopup();
+			const {answer, problems} = await usePopup({call: 'confirm', args: ['Sure in a window?'], expectedMessage: 'Sure in a window?'}, async page => {
+				await page.waitForFunction(() => document.activeElement?.matches('input[type="submit"]'));
+				await page.click('input[type="submit"]');
+			});
+
+			t.assert.deepStrictEqual(answer, {value: true});
 			t.assert.deepStrictEqual(problems, []);
 		});
 	});
