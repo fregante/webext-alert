@@ -11,6 +11,16 @@ const functions = {alert, confirm, prompt};
 
 // The tests drive the library through `runner.html`, because the popups are only used in the service worker
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+	// Forces the library to fall back to a window
+	if (message?.testSetup === 'disableActionPopup') {
+		chrome.action.openPopup = async () => {
+			throw new Error('Action popup disabled by the test');
+		};
+
+		sendResponse();
+		return false;
+	}
+
 	if (!message?.testCall) {
 		return false;
 	}
