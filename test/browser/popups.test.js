@@ -9,6 +9,7 @@ import {
 	describe,
 	it,
 } from 'node:test';
+import {optimizeHtml} from '@parcel/rust';
 import puppeteer from 'puppeteer';
 import {build} from 'vite';
 
@@ -24,21 +25,22 @@ const publishedPage = path.join(repository, 'distribution/web');
 
 const variants = [
 	{name: 'published page', transform: html => html},
-	// Minifiers can remove quotes from attribute values, but input type="submit" must be preserved
 	{
-		name: 'minified page',
+		name: 'page minified by Parcel',
 		transform(html) {
-			if (!html.includes(' type="submit"')) {
-				throw new Error('Expected a quoted submit type to minify');
+			// What Parcel does to the page of anyone who bundles it with `url:webext-alert/page.html`
+			const minified = Buffer.from(optimizeHtml({code: Buffer.from(html), xml: false}).code).toString();
+			if (minified === html) {
+				throw new Error('Expected Parcel to minify the page');
 			}
 
-			return html.replaceAll(' type="submit"', ' type=submit');
+			return minified;
 		},
 	},
 ];
 
 // Bundle the test extension against the published module, then copy the published page next to it
-async function buildExtension(transformPage) {
+async function buildExtension(background, transformPage) {
 	const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'webext-alert-'));
 
 	await build({
@@ -52,7 +54,7 @@ async function buildExtension(transformPage) {
 			emptyOutDir: false,
 			minify: false,
 			rollupOptions: {
-				input: path.join(fixture, 'background.js'),
+				input: path.join(fixture, background),
 				output: {entryFileNames: 'background.js'},
 			},
 		},
@@ -71,87 +73,101 @@ async function buildExtension(transformPage) {
 	return directory;
 }
 
+// Launches a browser with a freshly built test extension and returns a function to use the popups it opens
+async function launchExtension({background = 'background.js', transformPage = html => html, getPopupUrl}) {
+	const directory = await buildExtension(background, transformPage);
+	const browser = await puppeteer.launch({
+		headless: true,
+		enableExtensions: [directory],
+		// The sandbox isn't available as root or on the CI runners
+		args: process.env.CI || process.getuid?.() === 0 ? ['--no-sandbox'] : [],
+	});
+
+	const worker = await browser.waitForTarget(target => target.type() === 'service_worker' && target.url().startsWith('chrome-extension://'));
+	// `URL.origin` is opaque for extension URLs
+	const extensionOrigin = `chrome-extension://${new URL(worker.url()).host}`;
+	const popupUrl = getPopupUrl(extensionOrigin);
+	const runner = await browser.newPage();
+	await runner.goto(`${extensionOrigin}/runner.html`);
+
+	// Calls the library from the service worker, then lets `interact` use the popup it opens
+	async function usePopup({call, args, expectedMessage}, interact) {
+		const knownTargets = new Set(browser.targets());
+		const answer = runner.evaluate(
+			(testCall, testArguments) => chrome.runtime.sendMessage({testCall, args: testArguments}),
+			call,
+			args,
+		);
+		const target = await browser.waitForTarget(
+			target => !knownTargets.has(target) && target.type() === 'page' && target.url().startsWith(popupUrl),
+			{timeout: 5000},
+		);
+		const closed = new Promise(resolve => {
+			browser.on('targetdestroyed', function onDestroyed(destroyed) {
+				if (destroyed !== target) {
+					return;
+				}
+
+				browser.off('targetdestroyed', onDestroyed);
+				resolve();
+			});
+		});
+
+		const page = await target.asPage();
+		const problems = [];
+		page.on('pageerror', error => {
+			problems.push(String(error));
+		});
+		page.on('requestfailed', request => {
+			problems.push(`Request failed: ${request.url()}`);
+		});
+		page.on('console', message => {
+			if (message.type() === 'error') {
+				problems.push(message.text());
+			}
+		});
+
+		page.setDefaultTimeout(5000);
+
+		let ui;
+		try {
+			await page.waitForFunction(message => document.querySelector('main')?.textContent === message, {}, expectedMessage);
+			ui = await interact(page);
+		} catch (error) {
+			// Otherwise the popup would stay open and block the next test
+			await page.close();
+			throw error;
+		}
+
+		await closed;
+		return {answer: await answer, problems, ui};
+	}
+
+	return {
+		usePopup,
+		async close() {
+			await browser.close();
+			fs.rmSync(directory, {recursive: true, force: true});
+		},
+	};
+}
+
 for (const variant of variants) {
 	describe(`popups with the ${variant.name}`, () => {
-		let directory;
-		let browser;
-		let runner;
-		let popupUrl;
+		let extension;
 
 		before(async () => {
-			directory = await buildExtension(variant.transform);
-			browser = await puppeteer.launch({
-				headless: true,
-				enableExtensions: [directory],
-				// The sandbox isn't available as root or on the CI runners
-				args: process.env.CI || process.getuid?.() === 0 ? ['--no-sandbox'] : [],
+			extension = await launchExtension({
+				transformPage: variant.transform,
+				getPopupUrl: origin => `${origin}/webext-alert/index.html`,
 			});
-
-			const worker = await browser.waitForTarget(target => target.type() === 'service_worker' && target.url().startsWith('chrome-extension://'));
-			// `URL.origin` is opaque for extension URLs
-			const extensionOrigin = `chrome-extension://${new URL(worker.url()).host}`;
-			popupUrl = `${extensionOrigin}/webext-alert/index.html`;
-			runner = await browser.newPage();
-			await runner.goto(`${extensionOrigin}/runner.html`);
 		});
 
 		after(async () => {
-			await browser?.close();
-			fs.rmSync(directory, {recursive: true, force: true});
+			await extension?.close();
 		});
 
-		// Calls the library from the service worker, then lets `interact` use the popup it opens
-		async function usePopup({call, args, expectedMessage}, interact) {
-			const knownTargets = new Set(browser.targets());
-			const answer = runner.evaluate(
-				(testCall, testArguments) => chrome.runtime.sendMessage({testCall, args: testArguments}),
-				call,
-				args,
-			);
-			const target = await browser.waitForTarget(
-				target => !knownTargets.has(target) && target.type() === 'page' && target.url().startsWith(popupUrl),
-				{timeout: 5000},
-			);
-			const closed = new Promise(resolve => {
-				browser.on('targetdestroyed', function onDestroyed(destroyed) {
-					if (destroyed !== target) {
-						return;
-					}
-
-					browser.off('targetdestroyed', onDestroyed);
-					resolve();
-				});
-			});
-
-			const page = await target.asPage();
-			const problems = [];
-			page.on('pageerror', error => {
-				problems.push(String(error));
-			});
-			page.on('requestfailed', request => {
-				problems.push(`Request failed: ${request.url()}`);
-			});
-			page.on('console', message => {
-				if (message.type() === 'error') {
-					problems.push(message.text());
-				}
-			});
-
-			page.setDefaultTimeout(5000);
-
-			let ui;
-			try {
-				await page.waitForFunction(message => document.querySelector('main')?.textContent === message, {}, expectedMessage);
-				ui = await interact(page);
-			} catch (error) {
-				// Otherwise the popup would stay open and block the next test
-				await page.close();
-				throw error;
-			}
-
-			await closed;
-			return {answer: await answer, problems, ui};
-		}
+		const usePopup = (...arguments_) => extension.usePopup(...arguments_);
 
 		const getUi = page => page.evaluate(() => ({
 			stylesApplied: (document.styleSheets[0]?.cssRules.length ?? 0) > 0,
@@ -251,3 +267,33 @@ for (const variant of variants) {
 		});
 	});
 }
+
+describe('alert() in a window, without a local page', () => {
+	let extension;
+
+	before(async () => {
+		extension = await launchExtension({
+			background: 'background-without-local-page.js',
+			getPopupUrl: () => 'data:text/html',
+		});
+	});
+
+	after(async () => {
+		await extension?.close();
+	});
+
+	for (const [name, close] of [
+		['Ok', page => page.click('input[type="submit"]')],
+		['Enter', page => page.keyboard.down('Enter')],
+	]) {
+		it(`should show the message, focus Ok and close on ${name}`, async t => {
+			const {answer, problems} = await extension.usePopup({call: 'alert', args: ['Hello window'], expectedMessage: 'Hello window'}, async page => {
+				await page.waitForFunction(() => document.activeElement?.matches('input[type="submit"]'));
+				await close(page);
+			});
+
+			t.assert.deepStrictEqual(answer, {value: null});
+			t.assert.deepStrictEqual(problems, []);
+		});
+	}
+});

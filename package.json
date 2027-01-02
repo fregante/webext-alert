@@ -52,6 +52,7 @@
 		"webext-events": "^4.0.0"
 	},
 	"devDependencies": {
+		"@parcel/rust": "^2.16.4",
 		"@sindresorhus/tsconfig": "^8.1.0",
 		"@types/chrome": "^0.3.6",
 		"@types/node": "^24.19.2",
